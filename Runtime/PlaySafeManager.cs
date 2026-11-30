@@ -178,6 +178,7 @@ namespace _DL.PlaySafe
         private const int MinimumAudioDurationSeconds = 1;
         private const string OpusModerationEndpoint = "/products/moderation/opus";
         private const string SpeakerAgeOpusEndpoint = "/products/moderation/speaker-age/opus";
+        private const int SpeakerAgeRequestTimeoutSeconds = 30;
         private const int OpusSampleRate = 16000;
 
         #endregion
@@ -1648,7 +1649,8 @@ namespace _DL.PlaySafe
         /// to grant access or to remove them. Call it from the main thread.
         /// </summary>
         /// <param name="samples">PCM samples from -1 to 1, interleaved when there is more than one channel.
-        /// Send at least 8 seconds of the player speaking alone; 15 seconds is the limit.</param>
+        /// Send at least 8 seconds of the player speaking alone; 120 seconds is the limit. A long clip is copied
+        /// and encoded before it is sent, so a two minute clip briefly needs about 90 MB at 48 kHz stereo.</param>
         /// <param name="sampleRate">Sample rate of <paramref name="samples"/>, from 8000 to 48000.</param>
         /// <param name="channels">Number of channels in <paramref name="samples"/>, from 1 to 8.</param>
         /// <returns>The estimate (its Data is never null), or null when the clip was refused or the request failed (the reason is logged).</returns>
@@ -1690,7 +1692,9 @@ namespace _DL.PlaySafe
                 {
                     Method = "POST",
                     Form = form,
-                    LogResponseBody = false
+                    LogResponseBody = false,
+                    // The service answers within 9 s; the rest is the upload of a long clip on a slow connection.
+                    TimeoutSeconds = SpeakerAgeRequestTimeoutSeconds
                 });
 
                 if (!response.Success)
