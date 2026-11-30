@@ -60,17 +60,17 @@ namespace _DL.PlaySafe.Tests
         }
 
         [Test]
-        public void ExactlyFifteenSeconds_IsAccepted_OneSampleMoreIsNot()
+        public void ExactlyTwoMinutes_IsAccepted_OneSampleMoreIsNot()
         {
-            Assert.IsNull(PlaySafeSpeakerAgeClip.Validate(new float[15 * 48000], 48000, 1));
-            StringAssert.Contains("longer than 15 seconds", PlaySafeSpeakerAgeClip.Validate(new float[15 * 48000 + 1], 48000, 1));
+            Assert.IsNull(PlaySafeSpeakerAgeClip.Validate(new float[120 * 48000], 48000, 1));
+            StringAssert.Contains("longer than 120 seconds", PlaySafeSpeakerAgeClip.Validate(new float[120 * 48000 + 1], 48000, 1));
         }
 
         [Test]
         public void Duration_CountsFramesNotSamples()
         {
-            Assert.IsNull(PlaySafeSpeakerAgeClip.Validate(Seconds(15, 48000, 2), 48000, 2));
-            StringAssert.Contains("longer than 15 seconds", PlaySafeSpeakerAgeClip.Validate(Seconds(16, 48000, 2), 48000, 2));
+            Assert.IsNull(PlaySafeSpeakerAgeClip.Validate(Seconds(120, 48000, 2), 48000, 2));
+            StringAssert.Contains("longer than 120 seconds", PlaySafeSpeakerAgeClip.Validate(Seconds(121, 48000, 2), 48000, 2));
         }
     }
 
@@ -196,7 +196,7 @@ namespace _DL.PlaySafe.Tests
             return count;
         }
 
-        // What the API adds up to enforce its 15 s limit: each packet's duration from its TOC byte (RFC 6716, 3.1).
+        // What the API adds up to enforce its 120 s limit: each packet's duration from its TOC byte (RFC 6716, 3.1).
         private static double SumPacketMilliseconds(byte[] blob)
         {
             double[] silkMs = { 10, 20, 40, 60 }, hybridMs = { 10, 20 }, celtMs = { 2.5, 5, 10, 20 };
