@@ -1647,6 +1647,9 @@ namespace _DL.PlaySafe
         /// Estimates whether the speaker in a clip sounds like a child or an adult.
         /// This is an estimate, not age verification: use it to add protections, never on its own
         /// to grant access or to remove them. Call it from the main thread.
+        /// This behaves as default <see cref="SpeakerAgeOptions"/>, so the conclusion can be
+        /// <see cref="SpeakerAgeConclusion.PossibleMinor"/>. Pass <c>new SpeakerAgeOptions { MinorSensitive = false }</c>
+        /// to the overload with options for the three-value result.
         /// </summary>
         /// <param name="samples">PCM samples from -1 to 1, interleaved when there is more than one channel.
         /// Send at least 8 seconds of the player speaking alone; 120 seconds is the limit. A long clip is copied
@@ -1661,8 +1664,8 @@ namespace _DL.PlaySafe
         /// <summary>
         /// Same as the overload without options, with a choice of which speaker to estimate
         /// (<see cref="SpeakerAgeOptions.Mode"/>) and whether to report a low-confidence possible_minor
-        /// conclusion (<see cref="SpeakerAgeOptions.MinorSensitive"/>). The possible_minor thresholds are untuned
-        /// until labelled teen data exists, so treat it as a prompt for extra care, not a finding.
+        /// conclusion (<see cref="SpeakerAgeOptions.MinorSensitive"/>). Treat possible_minor as a prompt
+        /// for extra care, not a finding.
         /// </summary>
         /// <param name="samples">See the overload without options.</param>
         /// <param name="sampleRate">See the overload without options.</param>
