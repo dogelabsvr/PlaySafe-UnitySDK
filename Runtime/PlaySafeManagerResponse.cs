@@ -395,9 +395,10 @@ namespace _DL.PlaySafe
 
         /// <summary>
         /// When true, speakers near the child and adult boundary can come back as
-        /// <see cref="SpeakerAgeConclusion.PossibleMinor"/> instead of adult or uncertain. Defaults to false.
+        /// <see cref="SpeakerAgeConclusion.PossibleMinor"/> instead of adult or uncertain. Defaults to true.
+        /// Set it to false for the three-value result (likely_child, likely_adult, uncertain).
         /// </summary>
-        public bool MinorSensitive { get; set; } = false;
+        public bool MinorSensitive { get; set; } = true;
     }
 
     internal static class SpeakerAgeTierParser
@@ -419,7 +420,7 @@ namespace _DL.PlaySafe
         public const string LikelyChild   = "likely_child";
         public const string LikelyAdult   = "likely_adult";
         public const string Uncertain     = "uncertain";
-        /// <summary>Only returned when <see cref="SpeakerAgeOptions.MinorSensitive"/> is true.</summary>
+        /// <summary>Only returned when <see cref="SpeakerAgeOptions.MinorSensitive"/> is true (the default).</summary>
         public const string PossibleMinor = "possible_minor";
 
         /// <summary>Returns <paramref name="value"/> when it is a known conclusion, otherwise <see cref="Uncertain"/>.</summary>

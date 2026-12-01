@@ -66,8 +66,8 @@ namespace _DL.PlaySafe
 
             if (options.Mode == SpeakerAgeMode.Youngest)
                 fields.Add(new KeyValuePair<string, string>("mode", "youngest"));
-            if (options.MinorSensitive)
-                fields.Add(new KeyValuePair<string, string>("minorSensitive", "true"));
+            if (!options.MinorSensitive)
+                fields.Add(new KeyValuePair<string, string>("minorSensitive", "false"));
             return fields;
         }
 

@@ -335,43 +335,49 @@ namespace _DL.PlaySafe.Tests
         private static SpeakerAgeData Parse(string data) =>
             JsonConvert.DeserializeObject<SpeakerAgeResponse>("{\"ok\":true,\"data\":" + data + "}").Data;
 
+        private static System.Collections.Generic.KeyValuePair<string, string> F(string k, string v) =>
+            new System.Collections.Generic.KeyValuePair<string, string>(k, v);
+
         [Test]
         public void DefaultOptions_SendNoFields()
         {
             Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(null));
             Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions()));
-            Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Wearer, MinorSensitive = false }));
+        }
+
+        [Test]
+        public void MinorSensitiveFalse_SendsFalse()
+        {
+            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { MinorSensitive = false });
+            CollectionAssert.AreEqual(new[] { F("minorSensitive", "false") }, fields);
+        }
+
+        [Test]
+        public void MinorSensitiveTrue_Explicit_SendsNothing()
+        {
+            Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { MinorSensitive = true }));
         }
 
         [Test]
         public void Youngest_SendsOnlyMode()
         {
             var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Youngest });
-            CollectionAssert.AreEqual(new[] { new System.Collections.Generic.KeyValuePair<string, string>("mode", "youngest") }, fields);
+            CollectionAssert.AreEqual(new[] { F("mode", "youngest") }, fields);
         }
 
         [Test]
-        public void MinorSensitive_SendsOnlyThatField()
+        public void YoungestWithMinorSensitiveFalse_SendsBothFields()
         {
-            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { MinorSensitive = true });
-            CollectionAssert.AreEqual(new[] { new System.Collections.Generic.KeyValuePair<string, string>("minorSensitive", "true") }, fields);
+            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Youngest, MinorSensitive = false });
+            CollectionAssert.AreEqual(new[] { F("mode", "youngest"), F("minorSensitive", "false") }, fields);
         }
 
         [Test]
-        public void BothOptions_SendBothFields()
-        {
-            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Youngest, MinorSensitive = true });
-            Assert.AreEqual(2, fields.Count);
-            Assert.AreEqual("mode", fields[0].Key);
-            Assert.AreEqual("minorSensitive", fields[1].Key);
-        }
-
-        [Test]
-        public void OptionsDefaults_AreWearerAndNotSensitive()
+        public void OptionsDefaults_AreWearerAndMinorSensitive()
         {
             var options = new SpeakerAgeOptions();
             Assert.AreEqual(SpeakerAgeMode.Wearer, options.Mode);
-            Assert.IsFalse(options.MinorSensitive);
+            Assert.IsTrue(options.MinorSensitive);
         }
 
         [Test]
