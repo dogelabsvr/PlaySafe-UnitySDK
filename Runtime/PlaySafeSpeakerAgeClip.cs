@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace _DL.PlaySafe
@@ -51,6 +52,23 @@ namespace _DL.PlaySafe
                 return statusCode == 429 ? 60f : 5f;
 
             return Math.Min(seconds, 300f);
+        }
+
+        /// <summary>
+        /// The multipart text fields for <paramref name="options"/>. A field is left out when it holds its default,
+        /// so the default request is the one sent before options existed.
+        /// </summary>
+        internal static List<KeyValuePair<string, string>> OptionFields(SpeakerAgeOptions options)
+        {
+            var fields = new List<KeyValuePair<string, string>>();
+            if (options == null)
+                return fields;
+
+            if (options.Mode == SpeakerAgeMode.Youngest)
+                fields.Add(new KeyValuePair<string, string>("mode", "youngest"));
+            if (options.MinorSensitive)
+                fields.Add(new KeyValuePair<string, string>("minorSensitive", "true"));
+            return fields;
         }
 
         /// <summary>The rate a clip is encoded at: the lowest one the Opus encoder takes that loses nothing.</summary>
