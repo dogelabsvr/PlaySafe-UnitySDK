@@ -328,24 +328,113 @@ namespace _DL.PlaySafe
 
     public class SpeakerAgeData
     {
+        private string _conclusion = SpeakerAgeConclusion.Uncertain;
+        private string _tier;
+
         /// <summary>How likely the speaker is a child, from 0 to 1. Null when no estimate could be made.</summary>
         [JsonProperty("isChildProbability")]
         public float? IsChildProbability { get; set; }
 
-        /// <summary>One of the <see cref="SpeakerAgeConclusion"/> values.</summary>
+        /// <summary>
+        /// One of the <see cref="SpeakerAgeConclusion"/> values. A value this SDK does not know, or none, reads as
+        /// <see cref="SpeakerAgeConclusion.Uncertain"/>.
+        /// </summary>
         [JsonProperty("conclusion")]
-        public string Conclusion { get; set; }
+        public string Conclusion
+        {
+            get => _conclusion;
+            set => _conclusion = SpeakerAgeConclusion.Normalize(value);
+        }
 
         /// <summary>Why the estimate was or was not made: one of the <see cref="SpeakerAgeReason"/> values.</summary>
         [JsonProperty("reason")]
         public string Reason { get; set; }
+
+        /// <summary>How sure the service is of a likely_child or possible_minor conclusion. None for any other conclusion.</summary>
+        [JsonIgnore]
+        public SpeakerAgeTier Tier => SpeakerAgeTierParser.Parse(_tier);
+
+        /// <summary>The tier string as the service sent it. Prefer <see cref="Tier"/>.</summary>
+        [JsonProperty("tier")]
+        public string TierValue
+        {
+            get => _tier;
+            set => _tier = value;
+        }
+
+        /// <summary>
+        /// How many speakers were scored in <see cref="SpeakerAgeMode.Youngest"/> mode. 0 in any other mode.
+        /// </summary>
+        [JsonProperty("speakersScored")]
+        public int SpeakersScored { get; set; }
+    }
+
+    /// <summary>Which speaker the estimate is about.</summary>
+    public enum SpeakerAgeMode
+    {
+        /// <summary>The headset wearer: the near speaker with the most speech. This is the default.</summary>
+        Wearer,
+        /// <summary>When several near speakers are heard, the one who sounds youngest.</summary>
+        Youngest
+    }
+
+    /// <summary>How sure the service is of a likely_child or possible_minor conclusion.</summary>
+    public enum SpeakerAgeTier
+    {
+        None,
+        Low,
+        Medium,
+        High
+    }
+
+    /// <summary>Optional settings for an age estimate. The defaults give the same request as the overload without options.</summary>
+    public class SpeakerAgeOptions
+    {
+        /// <summary>Which speaker to estimate. Defaults to <see cref="SpeakerAgeMode.Wearer"/>.</summary>
+        public SpeakerAgeMode Mode { get; set; } = SpeakerAgeMode.Wearer;
+
+        /// <summary>
+        /// When true, speakers near the child and adult boundary can come back as
+        /// <see cref="SpeakerAgeConclusion.PossibleMinor"/> instead of adult or uncertain. Defaults to false.
+        /// </summary>
+        public bool MinorSensitive { get; set; } = false;
+    }
+
+    internal static class SpeakerAgeTierParser
+    {
+        internal static SpeakerAgeTier Parse(string value)
+        {
+            switch (value)
+            {
+                case "high":   return SpeakerAgeTier.High;
+                case "medium": return SpeakerAgeTier.Medium;
+                case "low":    return SpeakerAgeTier.Low;
+                default:       return SpeakerAgeTier.None;
+            }
+        }
     }
 
     public static class SpeakerAgeConclusion
     {
-        public const string LikelyChild = "likely_child";
-        public const string LikelyAdult = "likely_adult";
-        public const string Uncertain   = "uncertain";
+        public const string LikelyChild   = "likely_child";
+        public const string LikelyAdult   = "likely_adult";
+        public const string Uncertain     = "uncertain";
+        /// <summary>Only returned when <see cref="SpeakerAgeOptions.MinorSensitive"/> is true.</summary>
+        public const string PossibleMinor = "possible_minor";
+
+        /// <summary>Returns <paramref name="value"/> when it is a known conclusion, otherwise <see cref="Uncertain"/>.</summary>
+        public static string Normalize(string value)
+        {
+            switch (value)
+            {
+                case LikelyChild:
+                case LikelyAdult:
+                case PossibleMinor:
+                    return value;
+                default:
+                    return Uncertain;
+            }
+        }
     }
 
     public static class SpeakerAgeReason

@@ -331,5 +331,96 @@ namespace _DL.PlaySafe.Tests
             Assert.IsFalse(response.Ok);
             Assert.IsNull(response.Data);
         }
+
+        private static SpeakerAgeData Parse(string data) =>
+            JsonConvert.DeserializeObject<SpeakerAgeResponse>("{\"ok\":true,\"data\":" + data + "}").Data;
+
+        [Test]
+        public void DefaultOptions_SendNoFields()
+        {
+            Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(null));
+            Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions()));
+            Assert.IsEmpty(PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Wearer, MinorSensitive = false }));
+        }
+
+        [Test]
+        public void Youngest_SendsOnlyMode()
+        {
+            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Youngest });
+            CollectionAssert.AreEqual(new[] { new System.Collections.Generic.KeyValuePair<string, string>("mode", "youngest") }, fields);
+        }
+
+        [Test]
+        public void MinorSensitive_SendsOnlyThatField()
+        {
+            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { MinorSensitive = true });
+            CollectionAssert.AreEqual(new[] { new System.Collections.Generic.KeyValuePair<string, string>("minorSensitive", "true") }, fields);
+        }
+
+        [Test]
+        public void BothOptions_SendBothFields()
+        {
+            var fields = PlaySafeSpeakerAgeClip.OptionFields(new SpeakerAgeOptions { Mode = SpeakerAgeMode.Youngest, MinorSensitive = true });
+            Assert.AreEqual(2, fields.Count);
+            Assert.AreEqual("mode", fields[0].Key);
+            Assert.AreEqual("minorSensitive", fields[1].Key);
+        }
+
+        [Test]
+        public void OptionsDefaults_AreWearerAndNotSensitive()
+        {
+            var options = new SpeakerAgeOptions();
+            Assert.AreEqual(SpeakerAgeMode.Wearer, options.Mode);
+            Assert.IsFalse(options.MinorSensitive);
+        }
+
+        [Test]
+        public void Deserializes_PossibleMinor_WithTierAndSpeakers()
+        {
+            var data = Parse("{\"isChildProbability\":0.42,\"conclusion\":\"possible_minor\",\"reason\":\"ok\",\"tier\":\"low\",\"mode\":\"youngest\",\"speakersScored\":2}");
+
+            Assert.AreEqual(SpeakerAgeConclusion.PossibleMinor, data.Conclusion);
+            Assert.AreEqual(SpeakerAgeTier.Low, data.Tier);
+            Assert.AreEqual(2, data.SpeakersScored);
+        }
+
+        [TestCase("high", SpeakerAgeTier.High)]
+        [TestCase("medium", SpeakerAgeTier.Medium)]
+        [TestCase("low", SpeakerAgeTier.Low)]
+        [TestCase("surprise", SpeakerAgeTier.None)]
+        public void Tier_MapsKnownAndUnknownStrings(string tier, SpeakerAgeTier expected)
+        {
+            Assert.AreEqual(expected, Parse("{\"conclusion\":\"likely_child\",\"tier\":\"" + tier + "\"}").Tier);
+        }
+
+        [Test]
+        public void OldResponse_WithoutNewFields_KeepsDefaults()
+        {
+            var data = Parse("{\"isChildProbability\":0.1,\"conclusion\":\"likely_adult\",\"reason\":\"ok\"}");
+
+            Assert.AreEqual(SpeakerAgeTier.None, data.Tier);
+            Assert.AreEqual(0, data.SpeakersScored);
+        }
+
+        [Test]
+        public void NullTier_IsNone()
+        {
+            Assert.AreEqual(SpeakerAgeTier.None, Parse("{\"conclusion\":\"uncertain\",\"tier\":null}").Tier);
+        }
+
+        [TestCase("something_new")]
+        [TestCase("")]
+        [TestCase(null)]
+        public void UnknownConclusion_ReadsAsUncertain(string conclusion)
+        {
+            string json = conclusion == null ? "null" : "\"" + conclusion + "\"";
+            Assert.AreEqual(SpeakerAgeConclusion.Uncertain, Parse("{\"conclusion\":" + json + "}").Conclusion);
+        }
+
+        [Test]
+        public void MissingConclusion_ReadsAsUncertain()
+        {
+            Assert.AreEqual(SpeakerAgeConclusion.Uncertain, Parse("{\"reason\":\"ok\"}").Conclusion);
+        }
     }
 }

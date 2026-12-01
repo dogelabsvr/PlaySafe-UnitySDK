@@ -1655,7 +1655,22 @@ namespace _DL.PlaySafe
         /// <param name="channels">Number of channels in <paramref name="samples"/>, from 1 to 8.</param>
         /// <returns>The estimate (its Data is never null), or null when the clip was refused or the request failed (the reason is logged).</returns>
         [ItemCanBeNull]
-        public async Task<SpeakerAgeResponse> EstimateSpeakerAgeAsync(float[] samples, int sampleRate, int channels = 1)
+        public Task<SpeakerAgeResponse> EstimateSpeakerAgeAsync(float[] samples, int sampleRate, int channels = 1)
+            => EstimateSpeakerAgeAsync(samples, sampleRate, channels, null);
+
+        /// <summary>
+        /// Same as the overload without options, with a choice of which speaker to estimate
+        /// (<see cref="SpeakerAgeOptions.Mode"/>) and whether to report a low-confidence possible_minor
+        /// conclusion (<see cref="SpeakerAgeOptions.MinorSensitive"/>). The possible_minor thresholds are untuned
+        /// until labelled teen data exists, so treat it as a prompt for extra care, not a finding.
+        /// </summary>
+        /// <param name="samples">See the overload without options.</param>
+        /// <param name="sampleRate">See the overload without options.</param>
+        /// <param name="channels">See the overload without options.</param>
+        /// <param name="options">Estimate settings. Null means the defaults.</param>
+        /// <returns>The estimate (its Data is never null), or null when the clip was refused or the request failed (the reason is logged).</returns>
+        [ItemCanBeNull]
+        public async Task<SpeakerAgeResponse> EstimateSpeakerAgeAsync(float[] samples, int sampleRate, int channels, SpeakerAgeOptions options)
         {
             string problem = PlaySafeSpeakerAgeClip.Validate(samples, sampleRate, channels);
             if (problem != null)
@@ -1687,6 +1702,8 @@ namespace _DL.PlaySafe
 
                 WWWForm form = new WWWForm();
                 form.AddBinaryData("opusChunks", opusBlob, "audio.opus", "application/octet-stream");
+                foreach (var field in PlaySafeSpeakerAgeClip.OptionFields(options))
+                    form.AddField(field.Key, field.Value);
 
                 var response = await SendApiRequest<SpeakerAgeResponse>(PlaysafeBaseURL + SpeakerAgeOpusEndpoint, new ApiRequestOptions
                 {
