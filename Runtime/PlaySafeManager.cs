@@ -103,7 +103,8 @@ namespace _DL.PlaySafe
         {
             if (GetMicrophoneDeviceCount() <= 0)
             {
-                LogError("PlaySafeManager: No microphone found");
+                // A device without a usable microphone, not a failure: voice moderation just has nothing to send.
+                LogWarning("PlaySafeManager: No microphone found");
             }
             StartCoroutine(GetProductAIConfig());
             // Started here rather than in Start: both read GetTelemetry, which Initialize requires.
