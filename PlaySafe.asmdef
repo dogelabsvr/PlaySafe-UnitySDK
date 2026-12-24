@@ -13,6 +13,12 @@
     "precompiledReferences": ["Concentus.dll", "Newtonsoft.Json.dll"],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.normalvr.normcore",
+            "expression": "",
+            "define": "PLAYSAFE_NORMCORE"
+        }
+    ],
     "noEngineReferences": false
 }

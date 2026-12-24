@@ -160,11 +160,13 @@ namespace _DL.PlaySafe
         private long _appendPausedDropCount = 0;
         #endif
 
-        // AppendToBuffer runs on Photon's encoder thread while the main thread snapshots and
-        // replaces the buffer, so the buffer and _sampleIndex are only touched under _bufferLock.
+        // AppendToBuffer runs on Photon's encoder thread while the main thread takes and
+        // replaces the buffer, so these are only touched under _bufferLock.
         private readonly object _bufferLock = new object();
         private float[] _audioBuffer = Array.Empty<float>();
         private int _sampleIndex = 0;
+        // The buffer of the last clip sent, for the next recording: it is about 2 MB at 48 kHz.
+        private float[] _spareBuffer;
 
         // Captured in StartRecording, while CanRecord guarantees a user in a room. The clip is
         // sent after the window closes, when the player may already have left that room.
@@ -482,11 +484,15 @@ namespace _DL.PlaySafe
         
         private void CreateNewBuffer ()
         {
-            float[] buffer = new float[sampleRate * channelCount * RecordingDurationSeconds]; // 10 seconds of audio
+            int length = sampleRate * channelCount * RecordingDurationSeconds; // 10 seconds of audio
             lock (_bufferLock)
             {
-                _audioBuffer = buffer;
+                // Old samples may remain in a reused buffer; only the first _sampleIndex values are ever read.
                 _sampleIndex = 0;
+                if (_audioBuffer.Length == length)
+                    return;
+                _audioBuffer = _spareBuffer != null && _spareBuffer.Length == length ? _spareBuffer : new float[length];
+                _spareBuffer = null;
             }
         }
 
@@ -519,16 +525,24 @@ namespace _DL.PlaySafe
             }
         }
 
-        // The send owns its copy: Photon may still append until _isRecording flips, and the
-        // next StartRecording replaces the buffer.
-        private float[] SnapshotBuffer()
+        // The send owns the buffer until it calls ReturnBuffer. Photon may still append until _isRecording
+        // flips: with an empty buffer in place, CopyToBuffer drops those samples.
+        private float[] TakeBuffer(out int sampleCount)
         {
             lock (_bufferLock)
             {
-                float[] samples = new float[_sampleIndex];
-                Array.Copy(_audioBuffer, samples, _sampleIndex);
+                float[] samples = _audioBuffer;
+                sampleCount = _sampleIndex;
+                _audioBuffer = Array.Empty<float>();
+                _sampleIndex = 0;
                 return samples;
             }
+        }
+
+        private void ReturnBuffer(float[] samples)
+        {
+            lock (_bufferLock)
+                _spareBuffer = samples;
         }
         
         /// <summary>
@@ -565,15 +579,16 @@ namespace _DL.PlaySafe
             // open the system menu so the clip was discarded instead of moderated.
             if (shouldSendAudioClip)
             {
-                float[] samples = SnapshotBuffer();
-                if (samples.Length == 0)
+                float[] samples = TakeBuffer(out int sampleCount);
+                if (sampleCount == 0)
                 {
+                    ReturnBuffer(samples);
                     LogEmptyWindow();
                 }
                 else
                 {
-                    Log($"[StateMachine] StopRecording: SENDING {GetAccumulatedAudioDuration():F1}s of audio ({samples.Length} samples) for processing");
-                    StartCoroutine(SendOpusForAnalysisCoroutine(samples, sampleRate, channelCount, _recordingTelemetry));
+                    Log($"[StateMachine] StopRecording: SENDING {GetAccumulatedAudioDuration():F1}s of audio ({sampleCount} samples) for processing");
+                    StartCoroutine(SendOpusForAnalysisCoroutine(samples, sampleCount, sampleRate, channelCount, _recordingTelemetry));
                 }
             }
             else
@@ -700,47 +715,68 @@ namespace _DL.PlaySafe
             Log("PlaySafeManager: No audio samples recorded, skipping upload.");
         }
 
+        private struct EncodedClip
+        {
+            public float Peak;
+            public bool IsSilent, IsUnsupportedRate;
+            public byte[] Blob;
+            public int PacketCount, MonoSampleCount;
+        }
+
+        // Runs on a worker thread. Owns the buffer and hands it back for the next recording, whatever happens.
+        private EncodedClip EncodeClip(float[] samples, int sampleCount, int sampleRate, int channels, float silenceThreshold)
+        {
+            try
+            {
+                var clip = new EncodedClip();
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    float abs = Math.Abs(samples[i]);
+                    if (abs > clip.Peak) clip.Peak = abs;
+                }
+                clip.IsSilent = clip.Peak <= silenceThreshold;
+                // Reject other rates before the encoder throws.
+                clip.IsUnsupportedRate = !PlaySafeOpusEncoder.IsSupportedSampleRate(sampleRate);
+                if (clip.IsSilent || clip.IsUnsupportedRate)
+                    return clip;
+
+                // Photon may deliver multi-channel (interleaved) audio.
+                float[] mono = PlaySafeOpusEncoder.DownmixToMono(samples, sampleCount, channels, out clip.MonoSampleCount);
+                (clip.Blob, clip.PacketCount) = PlaySafeOpusEncoder.Encode(mono, clip.MonoSampleCount, sampleRate);
+                return clip;
+            }
+            finally
+            {
+                ReturnBuffer(samples);
+            }
+        }
+
+        private bool _loggedNativeEncoderFailure;
+
+        private void LogNativeEncoderFailureOnce()
+        {
+            string failure = PlaySafeOpusEncoder.NativeFailure;
+            if (failure == null || _loggedNativeEncoderFailure)
+                return;
+            _loggedNativeEncoderFailure = true;
+            LogWarning($"PlaySafeManager: The native Opus encoder is not usable, so clips use the slower managed one: {failure}");
+        }
+
         // Takes everything it sends as arguments, captured when the window closed, so a room change,
         // a Photon voice teardown or the next window can't alter a clip that is still encoding.
-        private IEnumerator SendOpusForAnalysisCoroutine(float[] samples, int sampleRate, int channels,
+        private IEnumerator SendOpusForAnalysisCoroutine(float[] samples, int sampleCount, int sampleRate, int channels,
             AudioEventRequestData telemetry)
         {
             _pendingUploadCount++;
             // finally also runs when the send fails, so a quit never waits on an upload that died.
             try
             {
-                // Single pass: peak magnitude + above-threshold check. Peak is logged on skip so the
-                // actual audio level is visible when tuning _silenceThreshold (e.g. via remote config).
-                float peak = 0f;
-                for (int i = 0; i < samples.Length; i++)
-                {
-                    float abs = Mathf.Abs(samples[i]);
-                    if (abs > peak) peak = abs;
-                }
-                if (peak <= _silenceThreshold)
-                {
-                    Log($"PlaySafeManager: Audio below silence threshold (peak={peak:F5}, threshold={_silenceThreshold:F5}). Skipping Opus upload.");
-                    yield break;
-                }
-
-                // Reject other rates before the encoder throws.
-                if (!PlaySafeOpusEncoder.IsSupportedSampleRate(sampleRate))
-                {
-                    LogError($"PlaySafeManager: Unsupported sampleRate {sampleRate}Hz for Opus encoder. " +
-                             "Expected 16000, 24000, or 48000. Configure Photon Recorder.SamplingRate accordingly.");
-                    yield break;
-                }
-
-                // Photon may deliver multi-channel (interleaved) audio.
-                float[] monoSamples = PlaySafeOpusEncoder.DownmixToMono(samples, channels);
-
-                // Encode on a worker thread so the Unity main thread doesn't freeze. Concentus's
-                // Encode is pure managed C# (~40-50% of native libopus speed per the maintainer)
-                // and a 10s buffer can take hundreds of ms — seconds on lower-end Android. The
-                // coroutine polls IsCompleted with `yield return null`, so frame ticks continue
-                // running while the encode is in flight. The samples are this send's own copy.
-                Task<(byte[] blob, int packetCount)> encodeTask =
-                    RunOffMainThread(() => PlaySafeOpusEncoder.Encode(monoSamples, monoSamples.Length, sampleRate));
+                // On a worker thread, so the Unity main thread doesn't freeze: the peak scan alone reads 480,000
+                // samples, and encoding can take seconds on lower-end Android without a native encoder. The
+                // coroutine polls IsCompleted with `yield return null`, so frame ticks continue meanwhile.
+                float silenceThreshold = _silenceThreshold;
+                Task<EncodedClip> encodeTask =
+                    RunOffMainThread(() => EncodeClip(samples, sampleCount, sampleRate, channels, silenceThreshold));
 
                 while (!encodeTask.IsCompleted)
                     yield return null;
@@ -751,8 +787,26 @@ namespace _DL.PlaySafe
                     yield break;
                 }
 
-                byte[] opusBlob = encodeTask.Result.blob;
-                int packetCount = encodeTask.Result.packetCount;
+                EncodedClip clip = encodeTask.Result;
+                if (clip.IsSilent)
+                {
+                    // The peak is logged so the actual audio level is visible when tuning _silenceThreshold
+                    // (e.g. via remote config).
+                    Log($"PlaySafeManager: Audio below silence threshold (peak={clip.Peak:F5}, threshold={silenceThreshold:F5}). Skipping Opus upload.");
+                    yield break;
+                }
+
+                if (clip.IsUnsupportedRate)
+                {
+                    LogError($"PlaySafeManager: Unsupported sampleRate {sampleRate}Hz for Opus encoder. " +
+                             "Expected 16000, 24000, or 48000. Configure Photon Recorder.SamplingRate accordingly.");
+                    yield break;
+                }
+
+                LogNativeEncoderFailureOnce();
+
+                byte[] opusBlob = clip.Blob;
+                int packetCount = clip.PacketCount;
 
                 if (packetCount == 0)
                 {
@@ -765,7 +819,7 @@ namespace _DL.PlaySafe
                 form.AddField("packetCount", packetCount);
                 form.AddField("sampleRate", sampleRate);
                 form.AddField("channels", 1);
-                form.AddField("estimatedDuration", Math.Max(1, monoSamples.Length / sampleRate));
+                form.AddField("estimatedDuration", Math.Max(1, clip.MonoSampleCount / sampleRate));
 
                 yield return WaitForEndOfFrame;
 
