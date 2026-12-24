@@ -84,19 +84,20 @@ namespace _DL.PlaySafe.Tests
             Assert.AreEqual(2, count);
         }
 
-#if PLAYSAFE_NORMCORE
+#if PLAYSAFE_NORMCORE || PHOTON_VOICE_DEFINED
         [OneTimeSetUp]
-        public void FindNormcoreLibrary()
+        public void FindNativeLibrary()
         {
             var assembly = typeof(PlaySafeNativeOpusTests).Assembly;
-            string path = null;
+            // Library name to path, from the test project's properties.
+            var paths = new System.Collections.Generic.Dictionary<string, string>();
             foreach (System.Reflection.AssemblyMetadataAttribute data in
                      assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false))
-                if (data.Key == "NormcoreMacLibrary") path = data.Value;
+                paths[data.Key] = data.Value;
             try
             {
                 System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(assembly, (name, _, _) =>
-                    name == "RealtimeClient" ? System.Runtime.InteropServices.NativeLibrary.Load(path) : IntPtr.Zero);
+                    paths.TryGetValue(name, out string path) ? System.Runtime.InteropServices.NativeLibrary.Load(path) : IntPtr.Zero);
             }
             catch (InvalidOperationException) { } // Already set.
         }

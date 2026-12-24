@@ -1,7 +1,7 @@
-// Normcore's native library contains libopus and exports its C API. Where it does (Android, macOS), clips are encoded
-// with it: no garbage and less CPU than the managed port. The Windows library exports no opus functions and iOS links
-// statically, so those keep the managed encoder.
-#if PLAYSAFE_NORMCORE && ((UNITY_ANDROID && !UNITY_EDITOR) || UNITY_EDITOR_OSX || (UNITY_STANDALONE_OSX && !UNITY_EDITOR))
+// The native libraries of Normcore and Photon Voice contain libopus and export its C API. On Android and macOS, clips
+// are encoded with the one the game has: no garbage and less CPU than the managed port. Other platforms keep the managed
+// encoder: iOS links statically, and Normcore's Windows library exports no opus functions.
+#if (PLAYSAFE_NORMCORE || PHOTON_VOICE_DEFINED) && ((UNITY_ANDROID && !UNITY_EDITOR) || UNITY_EDITOR_OSX || (UNITY_STANDALONE_OSX && !UNITY_EDITOR))
 #define PLAYSAFE_NATIVE_OPUS
 #endif
 
@@ -15,7 +15,11 @@ namespace _DL.PlaySafe
 #if PLAYSAFE_NATIVE_OPUS
     internal sealed class PlaySafeNativeOpus : PlaySafeOpusEncoder.IFrameEncoder, IDisposable
     {
+#if PLAYSAFE_NORMCORE
         private const string Library = "RealtimeClient";
+#else
+        private const string Library = "opus_egpv"; // Photon Voice
+#endif
 
         // opus_defines.h
         private const int SetMaxBandwidth = 4004, SetBitrate = 4002, SetComplexity = 4010, ResetState = 4028;

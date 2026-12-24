@@ -9,12 +9,18 @@
     <!-- PlaySafeManagerResponse.cs enables nullable but declares its DTO strings non-nullable. -->
     <NoWarn>$(NoWarn);CS8618</NoWarn>
   </PropertyGroup>
-  <!-- Tests the native encoder too: dotnet test -p:NormcoreMacLibrary=<Normcore package>/Plugins/Mac/RealtimeClient.bundle/Contents/MacOS/RealtimeClient -->
+  <!-- Tests the native encoder too, on a Mac with one of:
+       dotnet test -p:NormcoreMacLibrary=<Normcore package>/Plugins/Mac/RealtimeClient.bundle/Contents/MacOS/RealtimeClient
+       dotnet test -p:PhotonMacLibrary=<PhotonVoice>/PhotonVoiceLibs/OSX/opus_egpv.bundle -->
   <PropertyGroup Condition="'$(NormcoreMacLibrary)' != ''">
     <DefineConstants>$(DefineConstants);PLAYSAFE_NORMCORE;UNITY_EDITOR_OSX</DefineConstants>
   </PropertyGroup>
-  <ItemGroup Condition="'$(NormcoreMacLibrary)' != ''">
-    <AssemblyMetadata Include="NormcoreMacLibrary" Value="$(NormcoreMacLibrary)" />
+  <PropertyGroup Condition="'$(PhotonMacLibrary)' != ''">
+    <DefineConstants>$(DefineConstants);PHOTON_VOICE_DEFINED;UNITY_EDITOR_OSX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NormcoreMacLibrary)$(PhotonMacLibrary)' != ''">
+    <AssemblyMetadata Include="RealtimeClient" Value="$(NormcoreMacLibrary)" />
+    <AssemblyMetadata Include="opus_egpv" Value="$(PhotonMacLibrary)" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.6.0" />
