@@ -33,6 +33,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../Runtime/CaptureReadiness.cs" Link="src/CaptureReadiness.cs" />
     <Compile Include="../../Runtime/PlaySafeRecordingDecision.cs" Link="src/PlaySafeRecordingDecision.cs" />
     <Compile Include="../../Runtime/PlaySafeOpusEncoder.cs" Link="src/PlaySafeOpusEncoder.cs" />
     <Compile Include="../../Runtime/PlaySafeNativeOpus.cs" Link="src/PlaySafeNativeOpus.cs" />

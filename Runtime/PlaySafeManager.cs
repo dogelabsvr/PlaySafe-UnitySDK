@@ -101,11 +101,6 @@ namespace _DL.PlaySafe
 
         private void Setup()
         {
-            if (GetMicrophoneDeviceCount() <= 0)
-            {
-                // A device without a usable microphone, not a failure: voice moderation just has nothing to send.
-                LogWarning("PlaySafeManager: No microphone found");
-            }
             StartCoroutine(GetProductAIConfig());
             // Started here rather than in Start: both read GetTelemetry, which Initialize requires.
             StartCoroutine(SendSessionPulseCoroutine());
@@ -302,7 +297,7 @@ namespace _DL.PlaySafe
                 hasPermission = HasMicrophonePermission();
                 isMicRecording = _isRecording;
                 shouldRecord = ShouldRecord();
-                microphoneDevicesCount = GetMicrophoneDeviceCount();
+                microphoneDevicesCount = hasPermission ? GetMicrophoneDeviceCount() : 0;
                 if (hasPermission && microphoneDevicesCount > 0)
                 {
                     selectedMicrophone = GetDefaultMicrophone();
@@ -384,20 +379,29 @@ namespace _DL.PlaySafe
             }
         }
 
+        private readonly CaptureReadiness _capture = new CaptureReadiness();
+
         private void StartRecording()
         {
-            if (GetMicrophoneDeviceCount() <= 0)
+            // Permission can arrive after initialization. Do not probe on setup or poll
+            // Microphone.devices every frame while Android brings the device online.
+            double now = UnityEngine.Time.realtimeSinceStartupAsDouble;
+            if (!_capture.CanAttempt(HasMicrophonePermission(), now)) return;
+            var devices = Microphone.devices;
+            if (devices.Length == 0)
+            {
+                if (_capture.RetryLater(now)) LogWarning("PlaySafeManager: waiting for microphone");
                 return;
+            }
 
             _recordingTelemetry = GetTelemetry();
-
             if (!isUsingExistingUnityMic)
             {
                 // For Unity Microphone path: set sample rate and create buffer
                 sampleRate = OpusSampleRate;
                 channelCount = 1;
 
-                string mic = GetDefaultMicrophone();
+                string mic = devices[0];
 
                 // Verify device supports 48kHz; audio will still encode if not, just at lower quality
                 Microphone.GetDeviceCaps(mic, out int minFreq, out int maxFreq);
@@ -407,6 +411,11 @@ namespace _DL.PlaySafe
 
                 _audioClipRecording =
                     Microphone.Start(mic, false, RecordingDurationSeconds, sampleRate);
+                if (_audioClipRecording == null)
+                {
+                    if (_capture.RetryLater(now)) LogWarning("PlaySafeManager: could not start microphone");
+                    return;
+                }
             }
 
             // Create buffer for both paths (Unity Mic and Photon use the same buffer)
@@ -420,6 +429,7 @@ namespace _DL.PlaySafe
             }
             #endif
 
+            _capture.Started();
             _isRecording = true;
             _isPaused = false;
             _lastRecording.Restart();
