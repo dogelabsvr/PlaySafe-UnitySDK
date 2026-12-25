@@ -9,6 +9,19 @@
     <!-- PlaySafeManagerResponse.cs enables nullable but declares its DTO strings non-nullable. -->
     <NoWarn>$(NoWarn);CS8618</NoWarn>
   </PropertyGroup>
+  <!-- Tests the native encoder too, on a Mac with one of:
+       dotnet test -p:NormcoreMacLibrary=<Normcore package>/Plugins/Mac/RealtimeClient.bundle/Contents/MacOS/RealtimeClient
+       dotnet test -p:PhotonMacLibrary=<PhotonVoice>/PhotonVoiceLibs/OSX/opus_egpv.bundle -->
+  <PropertyGroup Condition="'$(NormcoreMacLibrary)' != ''">
+    <DefineConstants>$(DefineConstants);PLAYSAFE_NORMCORE;UNITY_EDITOR_OSX</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PhotonMacLibrary)' != ''">
+    <DefineConstants>$(DefineConstants);PHOTON_VOICE_DEFINED;UNITY_EDITOR_OSX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NormcoreMacLibrary)$(PhotonMacLibrary)' != ''">
+    <AssemblyMetadata Include="RealtimeClient" Value="$(NormcoreMacLibrary)" />
+    <AssemblyMetadata Include="opus_egpv" Value="$(PhotonMacLibrary)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.6.0" />
     <PackageReference Include="NUnit" Version="3.13.3" />
@@ -22,6 +35,7 @@
   <ItemGroup>
     <Compile Include="../../Runtime/PlaySafeRecordingDecision.cs" Link="src/PlaySafeRecordingDecision.cs" />
     <Compile Include="../../Runtime/PlaySafeOpusEncoder.cs" Link="src/PlaySafeOpusEncoder.cs" />
+    <Compile Include="../../Runtime/PlaySafeNativeOpus.cs" Link="src/PlaySafeNativeOpus.cs" />
     <Compile Include="../../Runtime/PlaySafeSpeakerAgeClip.cs" Link="src/PlaySafeSpeakerAgeClip.cs" />
     <Compile Include="../../Runtime/PlaySafeInFlightRequests.cs" Link="src/PlaySafeInFlightRequests.cs" />
     <Compile Include="../../Runtime/PlaySafeManagerResponse.cs" Link="src/PlaySafeManagerResponse.cs" />
