@@ -51,9 +51,9 @@ public class PhotonPlaySafeProcessor : IProcessor<float>
       if (nonSilent > 0) Interlocked.Add(ref _nonSilentSampleCount, nonSilent);
     }
 
-    if (!playSafeManager) return Array.Empty<float>();
-
-    playSafeManager.AppendToBuffer(buf);
+    // A voice can outlive the manager during a scene change. Never
+    // replace or shorten the frame that Photon will encode.
+    if (playSafeManager && buf != null) playSafeManager.AppendToBuffer(buf);
 
     return buf;
   }

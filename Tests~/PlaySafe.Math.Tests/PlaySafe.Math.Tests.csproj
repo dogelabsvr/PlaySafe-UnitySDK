@@ -18,6 +18,14 @@
   <PropertyGroup Condition="'$(PhotonMacLibrary)' != ''">
     <DefineConstants>$(DefineConstants);PHOTON_VOICE_DEFINED;UNITY_EDITOR_OSX</DefineConstants>
   </PropertyGroup>
+  <!-- Optional real Photon types: dotnet test -p:PhotonApiAssembly=/path/to/PhotonVoice.API.dll -->
+  <PropertyGroup Condition="'$(PhotonApiAssembly)' != ''">
+    <DefineConstants>$(DefineConstants);PLAYSAFE_TEST_PHOTON_API</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PhotonApiAssembly)' != ''">
+    <Reference Include="PhotonVoice.API" HintPath="$(PhotonApiAssembly)" />
+    <Compile Include="../../Runtime/PhotonShortPlaySafeProcessor.cs" Link="src/PhotonShortPlaySafeProcessor.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(NormcoreMacLibrary)$(PhotonMacLibrary)' != ''">
     <AssemblyMetadata Include="RealtimeClient" Value="$(NormcoreMacLibrary)" />
     <AssemblyMetadata Include="opus_egpv" Value="$(PhotonMacLibrary)" />

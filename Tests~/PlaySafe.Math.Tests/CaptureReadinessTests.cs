@@ -5,6 +5,22 @@ namespace _DL.PlaySafe.Tests
     public class CaptureReadinessTests
     {
         [Test]
+        public void ExternalAudioNeverOpensOrProbesUnityInput()
+        {
+            Assert.IsTrue(CaptureReadiness.TrySelectInput(true,
+                () => throw new System.Exception("unexpected enumeration"), out var device));
+            Assert.IsNull(device);
+        }
+
+        [Test]
+        public void DirectInputNeedsADevice()
+        {
+            Assert.IsFalse(CaptureReadiness.TrySelectInput(false, () => new string[0], out _));
+            Assert.IsTrue(CaptureReadiness.TrySelectInput(false, () => new[] { "first", "other" }, out var mic));
+            Assert.AreEqual("first", mic);
+        }
+
+        [Test]
         public void LateGrantAndDeviceRecovery()
         {
             var gate = new CaptureReadiness();
