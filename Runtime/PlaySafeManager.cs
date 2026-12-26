@@ -1193,12 +1193,9 @@ namespace _DL.PlaySafe
                 yield return wait; // yields back to Unity; gameplay continues
 
                 AudioEventRequestData telemetry = GetTelemetry();
-                var requestBody = new
-                {
-                    playerUserId = telemetry.UserId,
-                    playerUsername = string.IsNullOrEmpty(telemetry.UserName) ? null : telemetry.UserName
-                };
-                byte[] jsonToSend = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(requestBody));
+                // The persistent manager can outlive the player identity across a reconnect.
+                var jsonToSend = PlaySafeSessionPulse.Serialize(telemetry?.UserId, telemetry?.UserName);
+                if (jsonToSend == null) continue;
 
                 using (UnityWebRequest www = new UnityWebRequest(AddTokenToUrl($"{PlaysafeBaseURL}/player/session/pulse"), "POST"))
                 {
@@ -1207,7 +1204,7 @@ namespace _DL.PlaySafe
                     www.SetRequestHeader("Content-Type", "application/json");
                     www.SetRequestHeader("Authorization", "Bearer " + appKey);
 
-                    Debug.Log($"[SendSessionPulse] Sending session pulse");
+                    www.timeout = DefaultRequestTimeoutSeconds;
                     yield return www.SendWebRequest();
 
                     if (www.result != UnityWebRequest.Result.Success)
