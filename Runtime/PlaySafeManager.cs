@@ -151,6 +151,7 @@ namespace _DL.PlaySafe
 
         #if PHOTON_VOICE_DEFINED
         private PhotonPlaySafeProcessor _photonPlaySafeProcessor;
+        private WeakReference<LocalVoice> _attachedVoice;
         private bool _photonProcessorAttached = false;
         private long _appendPausedDropCount = 0;
         #endif
@@ -190,12 +191,6 @@ namespace _DL.PlaySafe
 
         #region Unity Lifecycle
         private void Start() {
-            // Photon specific setup
-            #if PHOTON_VOICE_DEFINED
-            _photonPlaySafeProcessor = new PhotonPlaySafeProcessor();
-            _photonPlaySafeProcessor.playSafeManager = this;
-            #endif
-
             Application.wantsToQuit += OnWantsToQuit;
         }
 
@@ -297,7 +292,7 @@ namespace _DL.PlaySafe
                 hasPermission = HasMicrophonePermission();
                 isMicRecording = _isRecording;
                 shouldRecord = ShouldRecord();
-                microphoneDevicesCount = hasPermission ? GetMicrophoneDeviceCount() : 0;
+                microphoneDevicesCount = hasPermission && !isUsingExistingUnityMic ? GetMicrophoneDeviceCount() : 0;
                 if (hasPermission && microphoneDevicesCount > 0)
                 {
                     selectedMicrophone = GetDefaultMicrophone();
@@ -310,18 +305,30 @@ namespace _DL.PlaySafe
         #region Photon Specific
         #if PHOTON_VOICE_DEFINED
 
-        public void SetupPhotonVoice (PhotonVoiceCreatedParams voiceCreatedParams)
-        {
-            var voice = voiceCreatedParams.Voice as LocalVoiceAudioFloat;
-            if (voice != null)
-            {
-                Debug.Log("SetupPhotonVoice: Photon voice created");
-                channelCount = voice.Info.Channels;
-                sampleRate = voice.Info.SamplingRate;
+        public void SetupPhotonVoice(PhotonVoiceCreatedParams voiceCreatedParams) =>
+            TrySetupPhotonVoice(voiceCreatedParams);
 
-                voice.AddPostProcessor(_photonPlaySafeProcessor);
-                _photonProcessorAttached = true;
-            }
+        /// <summary>Attach once per outgoing voice, including native PCM16 inputs.</summary>
+        public bool TrySetupPhotonVoice(PhotonVoiceCreatedParams data)
+        {
+            var voice = data?.Voice;
+            if (!(voice is LocalVoiceAudioFloat || voice is LocalVoiceAudioShort)) return false;
+            if (_attachedVoice != null && _attachedVoice.TryGetTarget(out var current) && current == voice)
+                return true;
+
+            // PhotonVoiceCreated may be delivered before this component's Start.
+            if (_photonPlaySafeProcessor == null)
+                _photonPlaySafeProcessor = new PhotonPlaySafeProcessor { playSafeManager = this };
+
+            channelCount = voice.Info.Channels;
+            sampleRate = voice.Info.SamplingRate;
+            if (voice is LocalVoiceAudioFloat floats)
+                floats.AddPostProcessor(_photonPlaySafeProcessor);
+            else
+                ((LocalVoiceAudioShort)voice).AddPostProcessor(new PhotonShortPlaySafeProcessor(_photonPlaySafeProcessor));
+            _attachedVoice = new WeakReference<LocalVoice>(voice);
+            _photonProcessorAttached = true;
+            return true;
         }
         #endif
 
@@ -380,6 +387,7 @@ namespace _DL.PlaySafe
         }
 
         private readonly CaptureReadiness _capture = new CaptureReadiness();
+        private static readonly Func<string[]> EnumerateDevices = () => Microphone.devices;
 
         private void StartRecording()
         {
@@ -387,8 +395,7 @@ namespace _DL.PlaySafe
             // Microphone.devices every frame while Android brings the device online.
             double now = UnityEngine.Time.realtimeSinceStartupAsDouble;
             if (!_capture.CanAttempt(HasMicrophonePermission(), now)) return;
-            var devices = Microphone.devices;
-            if (devices.Length == 0)
+            if (!CaptureReadiness.TrySelectInput(isUsingExistingUnityMic, EnumerateDevices, out var mic))
             {
                 if (_capture.RetryLater(now)) LogWarning("PlaySafeManager: waiting for microphone");
                 return;
@@ -400,8 +407,6 @@ namespace _DL.PlaySafe
                 // For Unity Microphone path: set sample rate and create buffer
                 sampleRate = OpusSampleRate;
                 channelCount = 1;
-
-                string mic = devices[0];
 
                 // Verify device supports 48kHz; audio will still encode if not, just at lower quality
                 Microphone.GetDeviceCaps(mic, out int minFreq, out int maxFreq);
