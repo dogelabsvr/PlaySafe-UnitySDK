@@ -185,6 +185,8 @@ namespace _DL.PlaySafe
         #region Custom Auth
         private bool _hasCustomAuth = false;
         private string _authToken = null;
+        private readonly PlaySafePlayerToken _playerToken = new PlaySafePlayerToken();
+        private Func<Task<string>> _playerTokenProvider;
         private float _speakerAgeRetryAt;
 
         #endregion 
@@ -197,6 +199,7 @@ namespace _DL.PlaySafe
         private void Update()
         {
             UpdateDebugInfo();
+            RefreshPlayerTokenIfDue();
 
             // These run every frame until the condition clears, so log only on the transition.
             if (!_isInitialized)
@@ -650,6 +653,21 @@ namespace _DL.PlaySafe
             return $"{url}{separator}token={Uri.EscapeDataString(_authToken)}";
         }
         
+        private void SetAuthHeaders(UnityWebRequest www)
+        {
+            www.SetRequestHeader("Authorization", "Bearer " + appKey);
+
+            // SendApiRequest is public and takes any URL; the player's token is only ever for PlaySafe.
+            if (_playerToken.Value != null && www.url.StartsWith(PlaysafeBaseURL + "/", StringComparison.Ordinal))
+                www.SetRequestHeader(PlaySafePlayerToken.HeaderName, _playerToken.Value);
+        }
+
+        private void NoteRefusedPlayerToken(UnityWebRequest www)
+        {
+            if (www.responseCode == 401)
+                _playerToken.OnRefused(www.GetRequestHeader(PlaySafePlayerToken.HeaderName), Time.realtimeSinceStartupAsDouble);
+        }
+
         #endregion
 
         #region Audio Processing
@@ -859,8 +877,9 @@ namespace _DL.PlaySafe
         {
             using (UnityWebRequest www = UnityWebRequest.Post(PlaysafeBaseURL + endpoint, form))
             {
-                www.SetRequestHeader("Authorization", "Bearer " + appKey);
+                SetAuthHeaders(www);
                 yield return www.SendWebRequest();
+                NoteRefusedPlayerToken(www);
 
                 if (www.result != UnityWebRequest.Result.Success)
                 {
@@ -951,10 +970,11 @@ namespace _DL.PlaySafe
                 www.uploadHandler = new UploadHandlerRaw(jsonToSend);
                 www.downloadHandler = new DownloadHandlerBuffer();
                 www.SetRequestHeader("Content-Type", "application/json");
-                www.SetRequestHeader("Authorization", "Bearer " + appKey);
+                SetAuthHeaders(www);
                 www.timeout = DefaultRequestTimeoutSeconds;
 
                 yield return www.SendWebRequest();
+                NoteRefusedPlayerToken(www);
 
                 if (www.result != UnityWebRequest.Result.Success)
                 {
@@ -1085,10 +1105,11 @@ namespace _DL.PlaySafe
                 www.uploadHandler = new UploadHandlerRaw(jsonToSend);
                 www.downloadHandler = new DownloadHandlerBuffer();
                 www.SetRequestHeader("Content-Type", "application/json");
-                www.SetRequestHeader("Authorization", "Bearer " + appKey);
+                SetAuthHeaders(www);
                 www.timeout = DefaultRequestTimeoutSeconds;
 
                 yield return www.SendWebRequest();
+                NoteRefusedPlayerToken(www);
 
                 if (www.result != UnityWebRequest.Result.Success)
                 {
@@ -1210,10 +1231,11 @@ namespace _DL.PlaySafe
                     www.uploadHandler = new UploadHandlerRaw(jsonToSend);
                     www.downloadHandler = new DownloadHandlerBuffer();
                     www.SetRequestHeader("Content-Type", "application/json");
-                    www.SetRequestHeader("Authorization", "Bearer " + appKey);
+                    SetAuthHeaders(www);
 
                     Debug.Log($"[SendSessionPulse] Sending session pulse");
                     yield return www.SendWebRequest();
+                    NoteRefusedPlayerToken(www);
 
                     if (www.result != UnityWebRequest.Result.Success)
                     {
@@ -1361,7 +1383,7 @@ namespace _DL.PlaySafe
                 }
 
                 // Set authorization header
-                www.SetRequestHeader("Authorization", "Bearer " + appKey);
+                SetAuthHeaders(www);
 
                 if (options.TimeoutSeconds > 0)
                 {
@@ -1370,6 +1392,7 @@ namespace _DL.PlaySafe
 
                 // Send request
                 yield return www.SendWebRequest();
+                NoteRefusedPlayerToken(www);
 
                 // Handle response
                 var response = new PlaySafeApiResponse<T>
@@ -1436,8 +1459,9 @@ namespace _DL.PlaySafe
             string url = AddTokenToUrl(PlaysafeBaseURL + "/remote-config?playerUserId=" + GetTelemetry().UserId);
             using (UnityWebRequest www = UnityWebRequest.Get(url))
             {
-                www.SetRequestHeader("Authorization", "Bearer " + appKey);
+                SetAuthHeaders(www);
                 yield return www.SendWebRequest();
+                NoteRefusedPlayerToken(www);
 
                 if (www.result != UnityWebRequest.Result.Success)
                 {
@@ -1971,6 +1995,58 @@ namespace _DL.PlaySafe
             }
         }
 
+        /// <summary>
+        /// Proves to PlaySafe who the player is, with a short-lived token your own backend signs for its logged-in player.
+        /// Call and await this before <see cref="Initialize"/>, and again whenever a different player signs in.
+        /// </summary>
+        /// <param name="fetchToken">Asks your backend for a token. PlaySafe calls it now, and again before each token expires.</param>
+        /// <returns>True when the first token arrived. On false, PlaySafe keeps trying in the background.</returns>
+        public async Task<bool> SetPlayerTokenProviderAsync(Func<Task<string>> fetchToken)
+        {
+            if (fetchToken == null)
+                throw new ArgumentNullException(nameof(fetchToken));
+
+            _playerToken.Clear();
+            _playerTokenProvider = fetchToken;
+            return await FetchPlayerTokenAsync();
+        }
+
+        /// <summary>Forgets the player's token, for example when the player signs out.</summary>
+        public void ClearPlayerToken()
+        {
+            _playerTokenProvider = null;
+            _playerToken.Clear();
+        }
+
+        private void RefreshPlayerTokenIfDue()
+        {
+            if (_playerTokenProvider != null && _playerToken.ShouldFetch(Time.realtimeSinceStartupAsDouble))
+                _ = FetchPlayerTokenAsync();
+        }
+
+        private async Task<bool> FetchPlayerTokenAsync()
+        {
+            int generation = _playerToken.BeginFetch();
+            string token = null;
+            try
+            {
+                token = await _playerTokenProvider();
+            }
+            catch (Exception e)
+            {
+                LogException(e);
+            }
+
+            bool isStored = _playerToken.CompleteFetch(generation, token, Time.realtimeSinceStartupAsDouble, DateTimeOffset.UtcNow);
+            if (!isStored)
+                LogError("PlaySafeManager: No usable player token from the game's backend.");
+            return isStored;
+        }
+
+        /// <summary>
+        /// Gets a token from your product's auth URL. It does not prove who the player is, because the player ID comes
+        /// from this device. Use <see cref="SetPlayerTokenProviderAsync"/> for that.
+        /// </summary>
         public async Task<PlayerAuthTokenResponse?> SetCustomAuth()
         {
             // Note: We don't use AddTokenToUrl here since we're getting the token in the first place
